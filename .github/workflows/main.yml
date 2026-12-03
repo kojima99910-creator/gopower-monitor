@@ -77,6 +77,10 @@ jobs:
             await page.waitForTimeout(3000);
 
             const text = await page.locator("body").innerText();
+            const normalizedText = text.replace(/\s+/g, "");
+
+            console.log("Page loaded.");
+            console.log("Contains 售完:", normalizedText.includes("售完"));
 
             console.log("Page loaded.");
             console.log("Contains 售完:", text.includes("售完"));
@@ -89,7 +93,8 @@ jobs:
               await sendDiscord(
                 "🧪 測試成功！GitHub Actions + Chromium + Discord 通知正常。"
               );
-            } else if (text.includes("售完")) {
+            } else if (normalizedText.includes("售完")) {
+
               console.log("目前仍然售完，不發送通知。");
             } else {
               await sendDiscord(
