@@ -1,0 +1,55 @@
+name: GoPower Stock Monitor
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_notification:
+        description: "Send test Discord notification"
+        required: false
+        default: false
+        type: boolean
+
+  schedule:
+    - cron: "*/5 * * * *"
+
+jobs:
+  check-stock:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check stock and notify Discord
+        env:
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+          TEST_NOTIFICATION: ${{ inputs.test_notification }}
+        run: |
+          URL="https://www.gopower.tw/goodsview.php?g_id=Z0277"
+
+          curl -L --fail --silent --show-error \
+            -A "Mozilla/5.0" \
+            "$URL" \
+            -o page.html
+
+          if [ "$TEST_NOTIFICATION" = "true" ]; then
+            MESSAGE="🧪 測試成功！GoPower 補貨監控的 Discord 通知正常。"
+          elif grep -q "售完" page.html; then
+            echo "目前仍然售完，不發送通知。"
+            exit 0
+          else
+            MESSAGE="🚨 GoPower 商品可能補貨了！「售完」文字已消失。請立即確認：$URL"
+          fi
+
+          export MESSAGE
+
+          python3 - <<'PY' > payload.json
+          import json
+          import os
+
+          print(json.dumps({
+              "content": os.environ["MESSAGE"]
+          }, ensure_ascii=False))
+          PY
+
+          curl --fail --silent --show-error \
+            -H "Content-Type: application/json" \
+            -d @payload.json \
+            "$DISCORD_WEBHOOK"
