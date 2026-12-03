@@ -97,9 +97,7 @@ jobs:
             console.log("Z0277 section:", productSection);
             console.log("Z0277 sold out:", soldOut);
 
-            console.log("===== PAGE TEXT START =====");
-            console.log(text);
-            console.log("===== PAGE TEXT END =====");
+          
 
             if (process.env.TEST_NOTIFICATION === "true") {
               await sendDiscord(
