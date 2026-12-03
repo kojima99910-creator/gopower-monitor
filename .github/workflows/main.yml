@@ -17,39 +17,87 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Check stock and notify Discord
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Playwright
+        run: |
+          npm install playwright
+          npx playwright install --with-deps chromium
+
+      - name: Open GoPower with Chromium
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           TEST_NOTIFICATION: ${{ inputs.test_notification }}
         run: |
-          URL="https://www.gopower.tw/goodsview.php?g_id=Z0277"
+          cat > monitor.js <<'EOF'
+          const { chromium } = require("playwright");
 
-          curl -L --fail --silent --show-error \
-            -A "Mozilla/5.0" \
-            "$URL" \
-            -o page.html
+          const url = "https://www.gopower.tw/goodsview.php?g_id=Z0277";
 
-          if [ "$TEST_NOTIFICATION" = "true" ]; then
-            MESSAGE="🧪 測試成功！GoPower 補貨監控的 Discord 通知正常。"
-          elif grep -q "售完" page.html; then
-            echo "目前仍然售完，不發送通知。"
-            exit 0
-          else
-            MESSAGE="🚨 GoPower 商品可能補貨了！「售完」文字已消失。請立即確認：$URL"
-          fi
+          async function sendDiscord(message) {
+            const response = await fetch(process.env.DISCORD_WEBHOOK, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                content: message
+              })
+            });
 
-          export MESSAGE
+            if (!response.ok) {
+              throw new Error(`Discord error: ${response.status}`);
+            }
+          }
 
-          python3 - <<'PY' > payload.json
-          import json
-          import os
+          (async () => {
+            const browser = await chromium.launch({
+              headless: true
+            });
 
-          print(json.dumps({
-              "content": os.environ["MESSAGE"]
-          }, ensure_ascii=False))
-          PY
+            const page = await browser.newPage({
+              userAgent:
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+                "AppleWebKit/537.36 (KHTML, like Gecko) " +
+                "Chrome/131.0.0.0 Safari/537.36"
+            });
 
-          curl --fail --silent --show-error \
-            -H "Content-Type: application/json" \
-            -d @payload.json \
-            "$DISCORD_WEBHOOK"
+            console.log("Opening GoPower...");
+
+            const response = await page.goto(url, {
+              waitUntil: "domcontentloaded",
+              timeout: 60000
+            });
+
+            console.log("HTTP status:", response?.status());
+
+            await page.waitForTimeout(3000);
+
+            const text = await page.locator("body").innerText();
+
+            console.log("Page loaded.");
+            console.log("Contains 售完:", text.includes("售完"));
+
+            if (process.env.TEST_NOTIFICATION === "true") {
+              await sendDiscord(
+                "🧪 測試成功！GitHub Actions + Chromium + Discord 通知正常。"
+              );
+            } else if (text.includes("售完")) {
+              console.log("目前仍然售完，不發送通知。");
+            } else {
+              await sendDiscord(
+                "🚨 GoPower 商品可能補貨了！「售完」文字已消失。\n" + url
+              );
+            }
+
+            await browser.close();
+          })().catch(error => {
+            console.error(error);
+            process.exit(1);
+          });
+          EOF
+
+          node monitor.js
